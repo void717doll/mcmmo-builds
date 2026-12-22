@@ -85,3 +85,48 @@ jobs:
           path: mcMMO-${{ matrix.minecraft }}.jar
           if-no-files-found: error
           retention-days: 7
+
+  release:
+    needs: [discover, build]
+    if: ${{ !cancelled() && needs.discover.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mcMMO-*
+          path: jars
+          merge-multiple: true
+
+      - name: publish available jars
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ needs.discover.outputs.revision }}
+          VERSIONS: ${{ needs.discover.outputs.versions }}
+        run: |
+          shopt -s nullglob
+          jars=(jars/mcMMO-*.jar)
+          if (( ${#jars[@]} == 0 )); then
+            echo "no jars to release"
+            exit 1
+          fi
+
+          {
+            echo "built from [mcMMO](https://github.com/mcMMO-Dev/mcMMO/commit/$REVISION). server compatibility is untested."
+            echo
+            echo "| minecraft | listed by | download |"
+            echo "| --- | --- | --- |"
+            while read -r mc servers; do
+              file="mcMMO-$mc.jar"
+              if [[ ! -f "jars/$file" ]]; then
+                file="unavailable"
+              fi
+              echo "| $mc | $servers | $file |"
+            done < <(jq -r '.[] | [.minecraft, .servers] | @tsv' <<< "$VERSIONS")
+          } > notes.md
+
+          build="$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT"
+          gh release create "mcmmo-$build" "${jars[@]}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "mcMMO build $build" --notes-file notes.md
