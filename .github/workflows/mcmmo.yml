@@ -1,0 +1,87 @@
+name: build mcMMO
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 8 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      revision: ${{ steps.source.outputs.commit }}
+      versions: ${{ steps.paper.outputs.versions }}
+    steps:
+      - uses: actions/checkout@v4
+        id: source
+        with:
+          repository: mcMMO-Dev/mcMMO
+          persist-credentials: false
+
+      - name: list paper, folia and purpur releases from the plugin's minimum api version
+        id: paper
+        run: |
+          minimum=$(awk '/^api-version:/ {print $2}' src/main/resources/plugin.yml)
+          [[ "$minimum" =~ ^[0-9]+(\.[0-9]+)+$ ]]
+          for server in paper folia purpur; do
+            url="https://fill.papermc.io/v3/projects/$server"
+            if [[ "$server" == purpur ]]; then
+              url=https://api.purpurmc.org/v2/purpur
+            fi
+            curl -fsSL --retry 3 -A "mcmmo-builder/1.0 ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY)" \
+              "$url" -o "$server.json"
+          done
+          versions=$(jq -ces --arg minimum "$minimum" '
+            def parts: split(".") | map(tonumber);
+            [ .[] | .project as $project
+              | (.versions | if type == "object" then [.[][]] else . end)[] as $mc
+              | select($mc | test("^[0-9]+([.][0-9]+)+$"))
+              | select(($mc | parts) >= ($minimum | parts))
+              | {mc: $mc, server: ($project | if type == "object" then .id else . end)}
+            ] | group_by(.mc) | map({
+              minecraft: .[0].mc,
+              servers: (map(.server) | unique | join("-"))
+            }) | sort_by(.minecraft | parts) | select(length > 0)
+          ' paper.json folia.json purpur.json)
+          echo "versions=$versions" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: discover
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include: ${{ fromJSON(needs.discover.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: mcMMO-Dev/mcMMO
+          ref: ${{ needs.discover.outputs.revision }}
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: package mcMMO
+        env:
+          MC: ${{ matrix.minecraft }}
+        run: |
+          mvn -B -ntp -DskipTests "-Dspigot.version=$MC-R0.1-SNAPSHOT" clean package
+          jar tf target/mcMMO.jar > contents.txt
+          grep -Fx plugin.yml contents.txt
+          grep -Fx com/gmail/nossr50/mcMMO.class contents.txt
+          mv target/mcMMO.jar "mcMMO-$MC.jar"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mcMMO-${{ matrix.minecraft }}-${{ matrix.servers }}
+          path: mcMMO-${{ matrix.minecraft }}.jar
+          if-no-files-found: error
+          retention-days: 7
