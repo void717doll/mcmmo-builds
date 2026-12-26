@@ -1,13 +1,9 @@
 # mcMMO builds
 
-[download the latest jars](https://github.com/void717doll/plugins/releases/latest) or [browse previous builds](https://github.com/void717doll/plugins/releases).
+[download the latest jar](https://github.com/void717doll/plugins/releases/latest) or [browse previous versions](https://github.com/void717doll/plugins/releases).
 
-choose the jar for your minecraft version under **assets**. the release table shows which servers list each version. paper, purpur and folia share the same jar for a given version. the workflow does not test server compatibility.
+the [workflow](.github/workflows/mcmmo.yml) builds [mcMMO](https://github.com/mcMMO-Dev/mcMMO) once with its upstream maven settings. the release tag and filename use the version inside the jar. for example, tag `2.3.004-SNAPSHOT` has `2.3.004-SNAPSHOT.jar` under assets. another build of the same version replaces the jar and updates the notes.
 
-each run publishes a release if at least one jar builds. failed versions appear as unavailable.
+every day at 08:17 utc, the workflow checks paper, purpur and folia for minecraft releases at or above mcMMO's minimum api version. the release notes list those versions. server compatibility is untested.
 
-## build schedule
-
-the [workflow](.github/workflows/mcmmo.yml) checks for new releases daily at 08:17 utc and builds from the latest upstream source. it skips previews and versions below mcMMO's minimum api version.
-
-to start a build manually, open [build mcMMO](https://github.com/void717doll/plugins/actions/workflows/mcmmo.yml) and select **run workflow**.
+to build manually, open [build mcMMO](https://github.com/void717doll/plugins/actions/workflows/mcmmo.yml) and select **run workflow**.
